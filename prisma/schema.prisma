@@ -1,0 +1,59 @@
+// Prisma schema — production target is PostgreSQL.
+// Local demo runs on SQLite so it works with zero setup.
+// To switch to PostgreSQL:
+//   1. change `provider` in the datasource below to "postgresql"
+//   2. set DATABASE_URL to your Postgres connection string
+//   3. run `npx prisma migrate deploy` (or `db push` for a fresh database)
+// Nothing else in the codebase changes — all data access goes through
+// the Prisma Client.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  tasks        Task[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus @default(TODO)
+  dueDate     DateTime?
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerId])
+}
+
+// One row per processed webhook delivery. `deliveryId` is unique, which is
+// what makes the webhook receiver idempotent: a redelivery is detected and
+// acknowledged without applying the side effects twice.
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  deliveryId  String   @unique
+  source      String
+  eventType   String
+  payload     String
+  processedAt DateTime @default(now())
+}
