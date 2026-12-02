@@ -26,7 +26,56 @@ It is a small API on purpose: every part of it is the part clients actually pay 
 | Validation | Zod |
 | Tests | Vitest + Supertest |
 
+## Case study — why it is built this way
+
+**Problem.** Small products keep re-buying the same three backend pains:
+login systems that leak which emails exist, forms that fail with a useless
+"error", and payment/webhook integrations that apply the same event twice
+when the sender retries. This API is a compact reference build for exactly
+those three pains.
+
+**Decisions, and what was rejected:**
+
+- *Another user's task returns `404`, not `403`.* A 403 confirms the id
+  exists and invites probing; a 404 says nothing. Rejected: the more common
+  403, because "correct" semantics lose to not leaking data.
+- *The webhook router is mounted before the JSON body parser.* HMAC
+  signatures are computed over the **raw** body; parsing first would
+  re-serialize the JSON and break verification. This ordering constraint is
+  the single easiest thing to get wrong in Express, so it is enforced by
+  structure and covered by a test, not by memory.
+- *Idempotency lives in the database, not in memory.* A unique
+  `deliveryId` column means a redelivery — even after a restart, even in a
+  race — can never apply twice. Rejected: an in-memory Set (dies on
+  restart, lies under concurrency).
+- *SQLite locally, PostgreSQL in production, one provider line apart.*
+  Zero-setup local development was worth more than pretending a demo needs
+  a database server; Prisma keeps the switch honest.
+- *No refresh tokens, no password reset in v1* — declared out of scope
+  below rather than half-built. A smaller surface that is fully tested
+  beats a larger one that is not.
+
+**Friction worth knowing about.** The end-to-end suite caught the real
+behaviour that matters: a duplicate webhook delivery returns `200
+{duplicate:true}` *and the database still holds exactly one event row* —
+the assertion is on the database state, not just the response, because the
+response is the easy part to fake.
+
+**Result.** 13/13 tests passing; real request/response captures from a
+live run are in [docs/examples.md](docs/examples.md).
+
 ## Architecture
+
+```mermaid
+flowchart LR
+    Client["Client / frontend"] -->|Bearer JWT| Tasks["/tasks routes"]
+    Client -->|register · login| Auth["/auth routes"]
+    Sender["External sender<br/>(payments, CRM…)"] -->|"x-webhook-signature<br/>x-delivery-id"| WH["/webhooks/events"]
+    Auth --> DB[("Prisma → SQLite local<br/>PostgreSQL in production")]
+    Tasks --> DB
+    WH -->|"verify HMAC over raw body<br/>then dedupe on deliveryId"| DB
+    Tasks -.->|"requireAuth middleware"| Auth
+```
 
 ```
 src/
