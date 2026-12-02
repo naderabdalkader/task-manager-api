@@ -1,0 +1,18 @@
+# Render blueprint (free tier). Nothing is deployed yet — importing this
+# file into Render creates the service; set the secret env vars there.
+services:
+  - type: web
+    name: node-task-api
+    env: node
+    plan: free
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npx prisma db push --skip-generate && npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # Postgres connection string (switch provider in schema.prisma first)
+      - key: JWT_SECRET
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
